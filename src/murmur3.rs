@@ -156,7 +156,7 @@ impl core::hash::Hasher for Murmur3Hasher {
     #[inline]
     fn write(&mut self, bytes: &[u8]) {
         let len = bytes.len();
-        self.processed += len as u32;
+        self.processed = self.processed.wrapping_add(len as u32);
 
         let body = if self.index == Index::_0 {
             // CASE 1
@@ -250,4 +250,34 @@ fn pre_mix(mut block: u32) -> u32 {
     block = block.rotate_left(R1);
     block = block.wrapping_mul(C2);
     block
+}
+
+#[cfg(test)]
+mod tests {
+    use core::hash::Hasher as _;
+
+    use super::Murmur3Hasher;
+    use crate::Hasher as _;
+
+    #[test]
+    fn write_wraps_processed_len_on_u32_overflow() {
+        let payload = [0x21, 0x43, 0x65, 0x87, 0x21];
+
+        let mut oneshot = Murmur3Hasher {
+            processed: u32::MAX - 3,
+            ..Murmur3Hasher::default()
+        };
+        oneshot.write(&payload);
+        assert_eq!(oneshot.processed, 1);
+
+        let mut chunked = Murmur3Hasher {
+            processed: u32::MAX - 3,
+            ..Murmur3Hasher::default()
+        };
+        chunked.write(&payload[..2]);
+        chunked.write(&payload[2..3]);
+        chunked.write(&payload[3..]);
+        assert_eq!(chunked.processed, 1);
+        assert_eq!(oneshot.finish32(), chunked.finish32());
+    }
 }
